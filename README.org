@@ -1143,6 +1143,9 @@ From the viewport (=agent-shell-viewport-view-mode= / =agent-shell-viewport-edit
 - View mode: =v= (model), =s= (mode), =t= (thought level).
 - Edit mode: =C-c C-v=, =C-c C-m=, =C-c C-t=.
 
+When a session has a title, it appears in the shell and viewport headers.
+The headers update when the session is renamed.
+
 *** Evil
 Evil users may want to rebind ~RET~ for inserting a new line in =insert
 mode= and sending the prompt in =normal mode=.

@@ -10493,7 +10493,10 @@ Does nothing if TITLE is empty or matches the current value."
                              :data (list (cons :title title)))))
 
 (defun agent-shell--refresh-session-title-headers (_event)
-  "Refresh the shell and viewport headers after a session title change."
+  "Refresh the shell and viewport headers after a session title change.
+
+For example, renaming a session to \"Review tests\" shows that title in
+both headers."
   (agent-shell--update-header-and-mode-line)
   (when-let* ((viewport (agent-shell-viewport--buffer :shell-buffer (current-buffer)
                                                       :existing-only t)))
