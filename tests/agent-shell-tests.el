@@ -6043,6 +6043,82 @@ A decorator returning nil or erroring leaves the request unchanged."
           (should-not (string-match-p "test-session-id"
                                       (substring-no-properties header))))))))
 
+(ert-deftest agent-shell-session-title-refreshes-shell-and-viewport-headers-test ()
+  "A title update refreshes both headers and survives later heartbeat ticks."
+  (let ((agent-shell-header-style 'text)
+        (agent-shell-show-welcome-message nil)
+        (agent-shell-show-busy-indicator t)
+        (agent-shell-busy-indicator-frames '("Beat" "SecondFrame"))
+        (agent-shell-transcript-file-path-function nil)
+        (agent-shell-chat-mode-enabled nil)
+        shell viewport)
+    (unwind-protect
+        (progn
+          (cl-letf (((symbol-function 'agent-shell--handle) #'ignore))
+            (setq shell
+                  (agent-shell--start
+                   :config '((:identifier . test-agent)
+                             (:buffer-name . "Test Agent")
+                             (:mode-line-name . "Test Agent")
+                             (:shell-prompt . "Test> ")
+                             (:shell-prompt-regexp . "Test> ")
+                             (:client-maker . (lambda (_) '((:command . "cat")))))
+                   :new-session t :no-focus t :fixed-buffer-name t
+                   :buffer-name " *agent-shell-title-header-test*")))
+          (setq viewport (agent-shell-viewport--buffer :shell-buffer shell))
+          (with-current-buffer shell
+            (should-not (string-search "Untitled" header-line-format))
+            (agent-shell--set-session-title "First title")
+            (should (string-search "First title" header-line-format))
+            (should (equal (buffer-name) " *agent-shell-title-header-test*")))
+          (with-current-buffer viewport
+            (should (string-search "First title" header-line-format)))
+          (with-current-buffer shell
+            (agent-shell-tests--beat 'busy 0)
+            (setq-local agent-shell-buffer-name-format
+                        (lambda (&rest _) (error "Test buffer name formatter failed")))
+            (agent-shell--set-session-title "Review 50%\nDetails")
+            (should (string-search "Review 50%% Beat" header-line-format))
+            (let ((position (string-search "Review 50%%" header-line-format)))
+              (agent-shell-tests--beat 'busy 1)
+              (agent-shell--update-header-and-mode-line :cache-enabled t)
+              (should (string-search "Review 50%% SecondFrame" header-line-format))
+              (should (= position (string-search "Review 50%%" header-line-format))))
+            (agent-shell-tests--beat 'ended 0)
+            (agent-shell--update-header-and-mode-line :cache-enabled t)
+            (should (string-search "Review 50%%" header-line-format))
+            (should-not (string-search "SecondFrame" header-line-format)))
+          (with-current-buffer viewport
+            (should (string-search "Review 50%%" header-line-format))
+            (should-not (string-search "First title" header-line-format))
+            (should-not (string-search "Details" header-line-format))))
+      (when (buffer-live-p viewport)
+        (kill-buffer viewport))
+      (when (buffer-live-p shell)
+        (with-current-buffer shell
+          (let ((kill-buffer-query-functions nil))
+            (kill-buffer shell)))))))
+
+(ert-deftest agent-shell-session-title-in-graphical-header-test ()
+  "The SVG header escapes title text and draws it before the busy frame."
+  (skip-unless (image-type-available-p 'svg))
+  (with-temp-buffer
+    (setq major-mode 'agent-shell-mode)
+    (setq-local agent-shell--state
+                '((:agent-config (:buffer-name . "Test"))
+                  (:session (:title . "Review <A> & B"))
+                  (:heartbeat (:status . busy) (:value . 0))))
+    (let* ((agent-shell-header-style 'graphical)
+           (agent-shell-show-busy-indicator t)
+           (agent-shell-busy-indicator-frames "Working")
+           (header (agent-shell--make-header agent-shell--state))
+           (svg-data (plist-get (cdr (get-text-property 1 'display header)) :data))
+           (title (string-search "Review &lt;A&gt; &amp; B" svg-data))
+           (frame (string-search "Working" svg-data)))
+      (should title)
+      (should frame)
+      (should (< title frame)))))
+
 (ert-deftest agent-shell--make-header-graphical-status-fg-test ()
   "Test graphical header honors a propertized `:status' foreground."
   (skip-unless (image-type-available-p 'svg))

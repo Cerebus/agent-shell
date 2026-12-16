@@ -116,6 +116,7 @@
 (require 'shell-maker)
 (require 'svg nil :noerror)
 (require 'transient)
+(require 'xml)
 
 ;; Optional system sleep integration (available in Emacs 31.1+).
 (declare-function system-sleep-block-sleep "system-sleep")
@@ -6173,6 +6174,10 @@ variable (see makunbound)"))
       (agent-shell-subscribe-to
        :shell-buffer shell-buffer
        :event 'session-title-changed
+       :on-event #'agent-shell--refresh-session-title-headers)
+      (agent-shell-subscribe-to
+       :shell-buffer shell-buffer
+       :event 'session-title-changed
        :on-event #'agent-shell--refresh-buffer-name)
       (agent-shell-subscribe-to
        :shell-buffer shell-buffer
@@ -7174,6 +7179,8 @@ defaulting to the frame width."
     (:more-config-option-count . ,(length (agent-shell--more-config-options state)))
     (:project-name . ,(agent-shell--project-name))
     (:session-id . ,(agent-shell--session-id-indicator))
+    (:session-title . ,(agent-shell--short-session-title
+                        (map-nested-elt state '(:session :title))))
     (:width . ,(or width (frame-pixel-width)))
     (:font-height . ,(frame-char-height))
     (:font-family . ,(face-attribute 'default :family))
@@ -7317,7 +7324,7 @@ keeps entries fresh."
                                            'face 'agent-shell-key-binding)
                                " "
                                (map-elt help-hint :description))))
-         (text-header (format " %s%s%s%s%s%s ➤ %s%s%s%s%s%s"
+         (text-header (format " %s%s%s%s%s%s ➤ %s%s%s%s%s%s%s"
                               (cond
                                ((and (map-elt header-model :position)
                                      (map-elt header-model :status))
@@ -7398,6 +7405,9 @@ keeps entries fresh."
                               (if (and (map-elt header-model :status)
                                        (not (map-elt header-model :position)))
                                   (concat " ➤ " (map-elt header-model :status))
+                                "")
+                              (if-let* ((title (map-elt header-model :session-title)))
+                                  (concat " ➤ " (string-replace "%" "%%" title))
                                 "")
                               (if (map-elt header-model :busy-indicator-frame)
                                   (map-elt header-model :busy-indicator-frame)
@@ -7574,6 +7584,17 @@ keeps entries fresh."
                                                                               'default)))
                                                                 (dx . "8"))
                                                               (substring-no-properties (map-elt header-model :status)))))
+                                (when-let* ((title (map-elt header-model :session-title)))
+                                  (dom-append-child text-node
+                                                    (dom-node 'tspan
+                                                              `((fill . ,(agent-shell--svg-fill-color 'default))
+                                                                (dx . "8"))
+                                                              "➤"))
+                                  (dom-append-child text-node
+                                                    (dom-node 'tspan
+                                                              `((fill . ,(agent-shell--svg-fill-color 'default))
+                                                                (dx . "8"))
+                                                              (xml-escape-string title t))))
                                 (when (map-elt header-model :busy-indicator-frame)
                                   (dom-append-child text-node
                                                     (dom-node 'tspan
@@ -10470,6 +10491,14 @@ Does nothing if TITLE is empty or matches the current value."
     (map-put! (map-elt agent-shell--state :session) :title title)
     (agent-shell--emit-event :event 'session-title-changed
                              :data (list (cons :title title)))))
+
+(defun agent-shell--refresh-session-title-headers (_event)
+  "Refresh the shell and viewport headers after a session title change."
+  (agent-shell--update-header-and-mode-line)
+  (when-let* ((viewport (agent-shell-viewport--buffer :shell-buffer (current-buffer)
+                                                      :existing-only t)))
+    (with-current-buffer viewport
+      (agent-shell-viewport--update-header))))
 
 (defun agent-shell--refresh-session-title (&optional _event)
   "Refresh `(:session :title)' by fetching from agent.
